@@ -1,0 +1,125 @@
+{
+  "warning": "Synthetic labels only. No clinical performance can be inferred.",
+  "version": "synthetic-patterns-v2-200a474a25af",
+  "seed": 2701,
+  "train_rows": 11520,
+  "test_rows": 2880,
+  "classes": [
+    "Dengue",
+    "Chikungunya",
+    "Malaria",
+    "Influenza",
+    "Typhoid",
+    "Other"
+  ],
+  "confusion_matrix": [
+    [
+      346,
+      45,
+      55,
+      3,
+      13,
+      18
+    ],
+    [
+      39,
+      406,
+      12,
+      1,
+      8,
+      14
+    ],
+    [
+      63,
+      11,
+      341,
+      16,
+      30,
+      19
+    ],
+    [
+      8,
+      2,
+      15,
+      400,
+      7,
+      48
+    ],
+    [
+      19,
+      7,
+      36,
+      8,
+      381,
+      29
+    ],
+    [
+      14,
+      18,
+      20,
+      42,
+      25,
+      361
+    ]
+  ],
+  "before_abstention": {
+    "Chikungunya": {
+      "precision": 0.8302658486707567,
+      "recall": 0.8458333333333333,
+      "f1-score": 0.8379772961816305,
+      "support": 480.0
+    },
+    "Dengue": {
+      "precision": 0.7075664621676891,
+      "recall": 0.7208333333333333,
+      "f1-score": 0.7141382868937048,
+      "support": 480.0
+    },
+    "Influenza": {
+      "precision": 0.851063829787234,
+      "recall": 0.8333333333333334,
+      "f1-score": 0.8421052631578947,
+      "support": 480.0
+    },
+    "Malaria": {
+      "precision": 0.7118997912317327,
+      "recall": 0.7104166666666667,
+      "f1-score": 0.7111574556830031,
+      "support": 480.0
+    },
+    "Other": {
+      "precision": 0.7382413087934561,
+      "recall": 0.7520833333333333,
+      "f1-score": 0.7450980392156863,
+      "support": 480.0
+    },
+    "Typhoid": {
+      "precision": 0.8211206896551724,
+      "recall": 0.79375,
+      "f1-score": 0.8072033898305084,
+      "support": 480.0
+    },
+    "accuracy": 0.7760416666666666,
+    "macro avg": {
+      "precision": 0.7766929883843402,
+      "recall": 0.7760416666666666,
+      "f1-score": 0.7762799551604047,
+      "support": 2880.0
+    },
+    "weighted avg": {
+      "precision": 0.7766929883843402,
+      "recall": 0.7760416666666666,
+      "f1-score": 0.7762799551604047,
+      "support": 2880.0
+    }
+  },
+  "inconclusive": 1014,
+  "emitted_by_true_class": {
+    "Dengue": 339,
+    "Chikungunya": 368,
+    "Malaria": 340,
+    "Influenza": 382,
+    "Typhoid": 367,
+    "Other": 70
+  }
+}

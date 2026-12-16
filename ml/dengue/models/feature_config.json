@@ -1,0 +1,181 @@
+{
+  "ordered_features": [
+    "Age",
+    "Gender",
+    "Fever_Duration_Days",
+    "Body_Temperature_C",
+    "Systolic_BP",
+    "Diastolic_BP",
+    "Headache",
+    "Retro_Orbital_Pain",
+    "Muscle_Pain",
+    "Joint_Pain",
+    "Skin_Rash",
+    "Nausea_Vomiting",
+    "Abdominal_Pain",
+    "Fatigue",
+    "Bleeding_Gums_Nose",
+    "Cough",
+    "Sore_Throat_Runny_Nose",
+    "Diarrhea",
+    "Chills",
+    "Persistent_Vomiting",
+    "Mosquito_Exposure"
+  ],
+  "numeric_features": [
+    "Age",
+    "Gender",
+    "Fever_Duration_Days",
+    "Body_Temperature_C",
+    "Systolic_BP",
+    "Diastolic_BP"
+  ],
+  "binary_symptoms": [
+    "Headache",
+    "Retro_Orbital_Pain",
+    "Muscle_Pain",
+    "Joint_Pain",
+    "Skin_Rash",
+    "Nausea_Vomiting",
+    "Abdominal_Pain",
+    "Fatigue",
+    "Bleeding_Gums_Nose",
+    "Cough",
+    "Sore_Throat_Runny_Nose",
+    "Diarrhea",
+    "Chills",
+    "Persistent_Vomiting",
+    "Mosquito_Exposure"
+  ],
+  "gender_encoding": {
+    "Female": 0,
+    "Male": 1
+  },
+  "questions": [
+    {
+      "name": "Age",
+      "prompt": "What is your age (in years)?",
+      "type": "integer",
+      "required": true,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "name": "Gender",
+      "prompt": "What is your gender?",
+      "type": "choice",
+      "options": [
+        "Male",
+        "Female"
+      ],
+      "required": true
+    },
+    {
+      "name": "Fever_Duration_Days",
+      "prompt": "How many days have you had a fever? (Enter 0 if no fever)",
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "name": "Body_Temperature_C",
+      "prompt": "What is your body temperature in Celsius? (Optional, leave blank or type 'unknown' if not measured)",
+      "type": "float",
+      "required": false,
+      "min": 34.0,
+      "max": 42.0
+    },
+    {
+      "name": "Systolic_BP",
+      "prompt": "What is your Systolic BP (top number, e.g. 120)? (Optional, skip if unavailable)",
+      "type": "float",
+      "required": false,
+      "min": 50.0,
+      "max": 250.0
+    },
+    {
+      "name": "Diastolic_BP",
+      "prompt": "What is your Diastolic BP (bottom number, e.g. 80)? (Optional, skip if unavailable)",
+      "type": "float",
+      "required": false,
+      "min": 30.0,
+      "max": 160.0
+    },
+    {
+      "name": "Headache",
+      "prompt": "Do you have a headache?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Retro_Orbital_Pain",
+      "prompt": "Do you have pain behind your eyes (retro-orbital pain)?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Muscle_Pain",
+      "prompt": "Do you have muscle pain or body aches?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Joint_Pain",
+      "prompt": "Do you have joint pain?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Skin_Rash",
+      "prompt": "Do you have a skin rash?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Nausea_Vomiting",
+      "prompt": "Are you experiencing nausea or vomiting?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Abdominal_Pain",
+      "prompt": "Do you have abdominal (stomach) pain?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Fatigue",
+      "prompt": "Are you experiencing unusual fatigue or tiredness?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Bleeding_Gums_Nose",
+      "prompt": "Do you have bleeding gums or a nosebleed?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Cough",
+      "prompt": "Do you have a cough?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Sore_Throat_Runny_Nose",
+      "prompt": "Do you have a sore throat or runny nose?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Diarrhea",
+      "prompt": "Do you have diarrhea?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Chills",
+      "prompt": "Are you experiencing chills?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Persistent_Vomiting",
+      "prompt": "Are you experiencing persistent vomiting?",
+      "type": "yes_no_unknown"
+    },
+    {
+      "name": "Mosquito_Exposure",
+      "prompt": "Have you had recent mosquito exposure or bites?",
+      "type": "yes_no_unknown"
+    }
+  ]
+}

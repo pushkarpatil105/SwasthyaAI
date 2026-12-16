@@ -1,0 +1,42 @@
+{
+  "training_date": "2026-12-14T08:03:25.449024+00:00",
+  "dataset_path": "minor_ai_model\\dengue_synthetic_dataset.csv",
+  "dataset_row_count": 1800,
+  "train_row_count": 1440,
+  "test_row_count": 360,
+  "screening_threshold": 0.4,
+  "chosen_model": "LogisticRegression",
+  "model_identifier": "dengue_LogisticRegression_v2",
+  "sklearn_version": "1.9.1",
+  "training_cv_means": {
+    "LogisticRegression": {
+      "roc_auc": 0.8988314852568247,
+      "recall": 0.7596638655462185
+    },
+    "DecisionTree": {
+      "roc_auc": 0.8000497240316247,
+      "recall": 0.7126050420168066
+    },
+    "RandomForest": {
+      "roc_auc": 0.898304410521605,
+      "recall": 0.746218487394958
+    }
+  },
+  "models": {
+    "LogisticRegression": {
+      "accuracy": 0.8333,
+      "precision": 0.7987,
+      "recall": 0.7987,
+      "specificity": 0.8578,
+      "f1": 0.7987,
+      "roc_auc": 0.8997,
+      "recall_at_0_40": 0.8322,
+      "confusion_matrix": {
+        "tn": 181,
+        "fp": 30,
+        "fn": 30,
+        "tp": 119
+      }
+    }
+  }
+}
