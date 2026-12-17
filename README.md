@@ -4,6 +4,8 @@ SwasthyaAI connects patients and verified doctors for scheduled audio/video visi
 
 ## Try the isolated demo on Windows
 
+The [patient health chatbot](docs/chat.md) uses a local Ollama server and Llama 3.2. Run `npm ci` in `frontend` after updating. For a fresh Windows installation with Ollama on PATH, run `.\start-health-chat.ps1 -Pull` from the project root once. Sign in as a patient and open the navy chat bubble. Chat does not require a database migration.
+
 With the backend environment and frontend dependencies installed, run `.\demo.ps1` from the project directory. Open [the local demo](http://127.0.0.1:5174) once the API starts. Use only fictional data. The demo runs a temporary SQLite database, local file storage, and in-memory Channels on one machine. Data resets on restart. It does not require a hosted database or Redis.
 
 The terminal prints a temporary password for `patient@example.test`, `doctor@example.test` and `admin@example.test`. Use separate browser profiles for simultaneous users. To try the main flows, sign in as the patient to book an open time, use the doctor account to accept, then open the video visit from both accounts during the call window. The doctor also has an elapsed appointment to try **Finish visit**. Optional summaries create a patient-editable copy in Health records. These copies are unsuitable as signed clinical records. Only the assigned, approved doctor can complete the accepted appointment after its scheduled end.

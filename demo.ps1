@@ -5,6 +5,10 @@ Push-Location $PSScriptRoot
 $previousPort = $env:DEMO_PORT
 $previousApi = $env:VITE_API_BASE_URL
 try {
+    if (Test-Path -LiteralPath "$PSScriptRoot\.local-ai\ollama.exe") {
+        try { & "$PSScriptRoot\start-health-chat.ps1" }
+        catch { Write-Warning "Health chat offline. $($_.Exception.Message)" }
+    }
     $port = if ($Alternate) { 5175 } else { 5174 }
     $env:DEMO_PORT = if ($Alternate) { '8003' } else { '8002' }
     $env:VITE_API_BASE_URL = "http://127.0.0.1:$env:DEMO_PORT/api"

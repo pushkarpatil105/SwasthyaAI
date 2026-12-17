@@ -37,6 +37,9 @@ build/
 .DS_Store
 Thumbs.db
 backend/private_storage/
+/.local-ai/
+/tmp/
+/output/
 
 # IDEs
 .vscode/

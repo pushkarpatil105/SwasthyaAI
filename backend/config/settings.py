@@ -21,6 +21,10 @@ if str(PROJECT_ROOT) not in sys.path:
 load_dotenv(PROJECT_ROOT / ".env")
 load_dotenv(BASE_DIR / ".env")
 
+# MedSutra chat runs on the same machine as Django.
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
+OLLAMA_PORT = int(os.getenv("OLLAMA_PORT", "11434"))
+
 
 def _split_csv_env(name: str, default: str = "") -> list[str]:
     raw = os.getenv(name, default)

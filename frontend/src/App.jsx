@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -24,6 +25,8 @@ import AdminDashboard from "./pages/AdminDashboard";
 import RegisterPage from "./pages/RegisterPage";
 import RoleWelcomePage from "./pages/RoleWelcomePage";
 import UnauthorizedPage from "./pages/UnauthorizedPage";
+
+const HealthChatbot = lazy(() => import("./components/HealthChatbot"));
 
 export default function App() {
   return (
@@ -177,6 +180,7 @@ export default function App() {
               }
             />
           </Routes>
+          <Suspense fallback={null}><HealthChatbot /></Suspense>
           </div>
         </NotificationProvider>
       </AuthProvider>
