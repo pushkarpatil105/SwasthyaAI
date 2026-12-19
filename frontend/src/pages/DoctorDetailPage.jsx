@@ -11,7 +11,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import apiClient from "../api/client";
-import PatientsSeen from "../components/PatientsSeen";
+import ConsultationCount from "../components/ConsultationCount";
 
 function formatApiError(data) {
   if (!data) return "Request failed. Please try again.";
@@ -155,7 +155,7 @@ export default function DoctorDetailPage() {
                     <Clock className="h-4 w-4 text-slate-400" />
                     {doctor.years_of_experience} years of experience
                   </span>
-                  <PatientsSeen count={doctor.patients_seen} visits={doctor.completed_visits} />
+                  <ConsultationCount count={doctor.completed_visits} />
                 </div>
 
                 {doctor.professional_bio && (
