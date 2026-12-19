@@ -119,6 +119,16 @@ class ProfileAndVerificationTests(APITestCase):
         data.update(overrides)
         return data
 
+    def test_admin_notified_only_when_a_doctor_enters_review(self):
+        self.client.force_authenticate(self.doctor1)
+        response = self.client.patch(self.doctor_url, self._doctor_data(), format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.admin.notifications.get().notification_type, "DOCTOR_REVIEW_REQUESTED")
+        self.assertFalse(self.patient1.notifications.exists())
+        response = self.client.patch(self.doctor_url, {"professional_bio": "Updated"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.admin.notifications.count(), 1)
+
     def test_patient_profile_create_update_and_isolation(self):
         self.client.force_authenticate(user=self.patient1)
 

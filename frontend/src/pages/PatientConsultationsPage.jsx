@@ -30,7 +30,8 @@ function StatusBadge({ status }) {
 }
 
 export default function PatientConsultationsPage() {
-  const { consultationRefreshTick } = useNotifications();
+  const { consultationRefreshTick, clearIncomingCall } = useNotifications();
+  const [busyId, setBusyId] = useState(null);
   const [consultations, setConsultations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -54,23 +55,35 @@ export default function PatientConsultationsPage() {
   }, [consultationRefreshTick]);
 
   async function handleCancel(id) {
+    if (!window.confirm("Cancel this consultation? This ends any active call and stops report access. You will need a new booking to call again.")) return;
+    setBusyId(id);
     setActionError("");
     try {
       await apiClient.post(`/consultations/${id}/cancel/`);
       await loadConsultations();
     } catch (err) {
       setActionError(formatApiError(err.response?.data));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function endActiveCall(visit) {
+    setBusyId(visit.id);
+    setActionError("");
+    try {
+      await apiClient.post(`/consultations/${visit.id}/call/${visit.active_call_id}/transition/`, { action: "end" });
+      clearIncomingCall(visit.active_call_id);
+      await loadConsultations();
+    } catch (err) {
+      setActionError(formatApiError(err.response?.data));
+    } finally {
+      setBusyId(null);
     }
   }
 
   const upcoming = consultations.filter((c) => ["PENDING", "ACCEPTED"].includes(c.status));
   const past = consultations.filter((c) => !["PENDING", "ACCEPTED"].includes(c.status));
-
-  function canCancel(c) {
-    if (c.status === "PENDING") return true;
-    if (c.status === "ACCEPTED") return new Date(c.slot_start_time) > new Date();
-    return false;
-  }
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
@@ -138,7 +151,7 @@ export default function PatientConsultationsPage() {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {c.status === "ACCEPTED" && (
                         <Link
                           to={`/consultations/${c.id}/call`}
@@ -147,16 +160,21 @@ export default function PatientConsultationsPage() {
                           Video Call
                         </Link>
                       )}
-                      {canCancel(c) && (
-                        <button
-                          type="button"
-                          onClick={() => handleCancel(c.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Cancel
+                      {c.status === "ACCEPTED" && c.active_call_id && (
+                        <button type="button" disabled={busyId !== null} onClick={() => endActiveCall(c)}
+                          className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700">
+                          End active call
                         </button>
                       )}
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() => handleCancel(c.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Cancel consultation
+                      </button>
                     </div>
                   </div>
                 ))}

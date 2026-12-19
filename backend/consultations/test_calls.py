@@ -205,6 +205,36 @@ class CallSessionAuthorizationAndLifecycleTests(APITestCase):
             status.HTTP_400_BAD_REQUEST,
         )
 
+    def test_patient_can_clear_stuck_call_and_doctor_can_redial(self):
+        visit = self.accepted_consultation
+        session = CallSession.objects.create(
+            consultation=visit, initiated_by=self.doc_user, status="CONNECTED", connected_at=timezone.now(),
+        )
+        self.client.force_authenticate(self.patient1)
+        rows = self.client.get(reverse("consultation-list-create")).data
+        self.assertEqual(rows[0]["active_call_id"], str(session.pk))
+        url = reverse("consultation-call-transition", args=[visit.pk, session.pk])
+        self.assertEqual(self.client.post(url, {"action": "end"}).status_code, 200)
+        self.client.force_authenticate(self.doc_user)
+        response = self.client.post(reverse("consultation-call-start", args=[visit.pk]))
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.client.post(url, {"action": "end"}).status_code, 200)
+        self.assertTrue(visit.call_sessions.filter(pk=response.data["id"], status="RINGING").exists())
+
+    def test_patient_can_explicitly_close_an_ongoing_visit(self):
+        visit = self.accepted_consultation
+        session = CallSession.objects.create(consultation=visit, initiated_by=self.doc_user)
+        url = reverse("consultation-cancel", args=[visit.pk])
+        self.client.force_authenticate(self.patient2)
+        self.assertEqual(self.client.post(url).status_code, 404)
+        self.client.force_authenticate(self.patient1)
+        self.assertEqual(self.client.post(url).status_code, 200)
+        visit.refresh_from_db()
+        session.refresh_from_db()
+        self.assertEqual(visit.status, "CANCELLED")
+        self.assertEqual(session.status, "ENDED")
+        self.assertEqual(self.client.post(reverse("consultation-call-start", args=[visit.pk])).status_code, 400)
+
     def test_only_callee_can_decline_a_ringing_session(self):
         call = self.accepted_consultation
         session = CallSession.objects.create(consultation=call, initiated_by=self.patient1)

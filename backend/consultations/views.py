@@ -8,7 +8,7 @@ from channels.layers import get_channel_layer
 from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -71,6 +71,29 @@ from .serializers import (
     DoctorNoteSerializer,
     PublicSlotSerializer,
 )
+
+
+def _close_calls(consultation, actor, reason):
+    """Called inside the transaction that closes the locked appointment."""
+    now = timezone.now()
+    active = CallSession.objects.select_for_update().filter(
+        consultation=consultation, status__in=["RINGING", "CONNECTED"],
+    )
+    for session in active:
+        session.status = CallSession.CallStatus.ENDED
+        session.ended_at = now
+        session.end_reason = reason
+        session.save(update_fields=["status", "ended_at", "end_reason", "updated_at"])
+        transaction.on_commit(lambda sid=str(session.id): _dispatch_call_end_to_room(
+            call_room_group(str(consultation.id)), sid, actor.id, reason,
+        ))
+        _clear_ring(consultation, session)
+
+
+def _clear_ring(consultation, session):
+    recipient = consultation.patient_id if session.initiated_by_id != consultation.patient_id else consultation.doctor.user_id
+    payload = {"event": "call_ended", "session_id": str(session.id), "consultation_id": str(consultation.id)}
+    transaction.on_commit(lambda: _dispatch_to_channel_layer(user_notification_group(recipient), payload))
 
 
 class DoctorAvailabilityListCreateView(APIView):
@@ -187,29 +210,7 @@ class DoctorAvailabilityDetailView(APIView):
                 consultation.status = Consultation.ConsultationStatus.CANCELLED
                 consultation.save(update_fields=["status", "updated_at"])
 
-                active_sessions = list(
-                    CallSession.objects.select_for_update().filter(
-                        consultation=consultation,
-                        status__in=[CallSession.CallStatus.RINGING, CallSession.CallStatus.CONNECTED],
-                    )
-                )
-                if active_sessions:
-                    CallSession.objects.filter(
-                        id__in=[s.id for s in active_sessions]
-                    ).update(
-                        status=CallSession.CallStatus.ENDED,
-                        ended_at=now,
-                        end_reason="slot_deleted_by_doctor",
-                        updated_at=now,
-                    )
-                    room_group = call_room_group(str(consultation.id))
-                    for cs in active_sessions:
-                        sid_str = str(cs.id)
-                        transaction.on_commit(
-                            lambda rg=room_group, sid=sid_str, uid=request.user.id: _dispatch_call_end_to_room(
-                                rg, sid, uid, "slot_deleted_by_doctor"
-                            )
-                        )
+                _close_calls(consultation, request.user, "slot_deleted_by_doctor")
 
                 msg = (
                     f"{profile.full_name} cancelled your accepted appointment scheduled for {slot_label}."
@@ -246,17 +247,31 @@ class DoctorAvailabilityDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def discoverable_doctors():
+    return DoctorProfile.objects.filter(
+        verification_status=DoctorProfile.VerificationStatus.APPROVED,
+        user__is_verified=True,
+        user__is_active=True,
+    ).annotate(
+        completed_visits=Count(
+            "doctor_consultations",
+            filter=Q(doctor_consultations__status=Consultation.ConsultationStatus.COMPLETED),
+        ),
+        patients_seen=Count(
+            "doctor_consultations__patient_id",
+            filter=Q(doctor_consultations__status=Consultation.ConsultationStatus.COMPLETED),
+            distinct=True,
+        )
+    )
+
+
 class DoctorDiscoveryListView(APIView):
     """GET /api/consultations/doctors/ — Patient-only list of APPROVED doctors."""
 
     permission_classes = [IsPatient]
 
     def get(self, request: Request) -> Response:
-        qs = DoctorProfile.objects.filter(
-            verification_status=DoctorProfile.VerificationStatus.APPROVED,
-            user__is_verified=True,
-            user__is_active=True,
-        ).prefetch_related(Prefetch(
+        qs = discoverable_doctors().prefetch_related(Prefetch(
             "availability_slots",
             queryset=DoctorAvailabilitySlot.objects.filter(
                 is_deleted=False, status=DoctorAvailabilitySlot.SlotStatus.OPEN,
@@ -280,13 +295,7 @@ class DoctorDiscoveryDetailView(APIView):
     permission_classes = [IsPatient]
 
     def get(self, request: Request, doctor_id: int) -> Response:
-        doctor = get_object_or_404(
-            DoctorProfile.objects.all(),
-            id=doctor_id,
-            verification_status=DoctorProfile.VerificationStatus.APPROVED,
-            user__is_verified=True,
-            user__is_active=True,
-        )
+        doctor = get_object_or_404(discoverable_doctors(), id=doctor_id)
         return Response(DoctorDiscoverySerializer(
             doctor, context={"recent": recent_doctors([doctor])}
         ).data, status=status.HTTP_200_OK)
@@ -321,7 +330,12 @@ class ConsultationListCreateView(APIView):
     def get(self, request: Request) -> Response:
         user = request.user
         if user.role == User.Role.PATIENT:
-            qs = Consultation.objects.filter(patient=user).select_related("doctor", "slot", "patient")
+            active = CallSession.objects.filter(
+                consultation_id=OuterRef("pk"), status__in=["RINGING", "CONNECTED"],
+            ).values("id")[:1]
+            qs = Consultation.objects.filter(patient=user).select_related(
+                "doctor", "slot", "patient__patient_profile",
+            ).annotate(active_call_id=active)
             return Response(ConsultationSerializer(qs, many=True).data)
 
         if user.role == User.Role.DOCTOR and user.is_verified:
@@ -528,15 +542,9 @@ class ConsultationCancelView(APIView):
                 patient=request.user,
             )
             now = timezone.now()
-            if consultation.status == Consultation.ConsultationStatus.PENDING:
-                pass
-            elif consultation.status == Consultation.ConsultationStatus.ACCEPTED:
-                if consultation.slot.start_time <= now:
-                    return Response(
-                        {"detail": "Accepted consultations cannot be cancelled after their scheduled start time."},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-            else:
+            if consultation.status not in {
+                Consultation.ConsultationStatus.PENDING, Consultation.ConsultationStatus.ACCEPTED,
+            }:
                 return Response(
                     {"detail": f"Consultations in {consultation.status} status cannot be cancelled."},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -549,13 +557,14 @@ class ConsultationCancelView(APIView):
                 slot.status = DoctorAvailabilitySlot.SlotStatus.CANCELLED
             slot.save(update_fields=["status", "updated_at"])
 
+            _close_calls(consultation, request.user, "visit_cancelled")
             consultation.status = Consultation.ConsultationStatus.CANCELLED
             consultation.save(update_fields=["status", "updated_at"])
             notify_user(
                 recipient=consultation.doctor.user,
                 notification_type=Notification.NotificationType.CONSULTATION_CANCELLED,
                 title="Consultation Cancelled",
-                message="A patient cancelled a scheduled consultation request.",
+                message="The patient cancelled this consultation.",
                 related_consultation_id=consultation.id,
             )
 
@@ -587,6 +596,7 @@ class ConsultationCompleteView(APIView):
                     {"detail": "Consultations can only be marked completed after their scheduled end time."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            _close_calls(consultation, request.user, "visit_completed")
             consultation.status = Consultation.ConsultationStatus.COMPLETED
             consultation.save(update_fields=["status", "updated_at"])
             if summary:
@@ -706,7 +716,9 @@ class ConsultationCallStartView(APIView):
 
         try:
             with transaction.atomic():
-                Consultation.objects.select_for_update().get(id=consultation.id)
+                locked = Consultation.objects.select_for_update().get(id=consultation.id)
+                if locked.status != Consultation.ConsultationStatus.ACCEPTED:
+                    return Response({"detail": "This consultation is closed."}, status=400)
                 expire_stale_ringing_sessions(consultation)
 
                 existing = CallSession.objects.filter(
@@ -762,12 +774,12 @@ class ConsultationCallTransitionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request: Request, consultation_id, session_id) -> Response:
+        action = str(request.data.get("action", "")).lower().strip()
         try:
-            authorize_call_participant(request.user, consultation_id)
+            consultation = authorize_call_participant(request.user, consultation_id, ending=action == "end")
         except CallAccessError as exc:
             return Response({"detail": str(exc)}, status=exc.status_code)
 
-        action = str(request.data.get("action", "")).lower().strip()
         action_map = {
             "accept": (CallSession.CallStatus.CONNECTED, ""),
             "reject": (CallSession.CallStatus.ENDED, "rejected"),
@@ -791,7 +803,9 @@ class ConsultationCallTransitionView(APIView):
 
         if session is None:
             return Response({"detail": "Call session not found."}, status=status.HTTP_404_NOT_FOUND)
-        if action in {"reject", "end"}:
+        if action in {"end", "fail"}:
+            _clear_ring(consultation, session)
+        if action in {"reject", "end", "fail"}:
             transaction.on_commit(lambda: _dispatch_call_end_to_room(
                 call_room_group(str(consultation_id)), str(session.id), request.user.id, reason
             ))

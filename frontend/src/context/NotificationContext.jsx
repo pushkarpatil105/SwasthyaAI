@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import apiClient from "../api/client";
 import { useAuth } from "./AuthContext";
+import NotificationToast from "../components/NotificationToast";
 
 const NotificationContext = createContext(null);
 
@@ -22,6 +23,10 @@ export function NotificationProvider({ children }) {
   const userId = user?.id ?? null;
 
   const [notifications, setNotifications] = useState([]);
+  const [popups, setPopups] = useState([]);
+  const dismissPopup = useCallback((id) => {
+    setPopups(queue => queue.filter(item => item.id !== id));
+  }, []);
   const [unreadCount, setUnreadCount] = useState(0);
   const [consultationRefreshTick, setConsultationRefreshTick] = useState(0);
   const [incomingCall, setIncomingCall] = useState(null);
@@ -90,6 +95,7 @@ export function NotificationProvider({ children }) {
   }, [userId]);
 
   useEffect(() => {
+    setPopups([]);
     if (authLoading || !userId) {
       if (reconnectTimerRef.current) {
         clearTimeout(reconnectTimerRef.current);
@@ -114,6 +120,7 @@ export function NotificationProvider({ children }) {
     }
 
     let cancelled = false;
+    const delivered = new Set();
     attemptRef.current = 0;
 
     function clearHeartbeat() {
@@ -162,6 +169,9 @@ export function NotificationProvider({ children }) {
             const payload = JSON.parse(event.data);
             if (payload?.type === "pong") return;
             if (payload?.event === "notification") {
+              if (!payload.id || delivered.has(payload.id)) return;
+              delivered.add(payload.id);
+              setPopups(queue => [...queue, { ...payload, userId }]);
               setNotifications((prev) => {
                 if (prev.some((n) => n.id === payload.id)) return prev;
                 return [payload, ...prev];
@@ -171,6 +181,10 @@ export function NotificationProvider({ children }) {
             } else if (payload?.event === "incoming_call") {
               setIncomingCall(payload);
               setDeclinedCall(null);
+              setConsultationRefreshTick(t => t + 1);
+            } else if (payload?.event === "call_ended") {
+              clearIncomingCall(payload.session_id);
+              setConsultationRefreshTick(t => t + 1);
             } else if (payload?.event === "call_declined") {
               setDeclinedCall(payload);
             }
@@ -266,6 +280,9 @@ export function NotificationProvider({ children }) {
       }}
     >
       {children}
+      {userId && popups[0]?.userId === userId && !incomingCall && (
+        <NotificationToast key={popups[0].id} item={popups[0]} onDismiss={dismissPopup} />
+      )}
     </NotificationContext.Provider>
   );
 }

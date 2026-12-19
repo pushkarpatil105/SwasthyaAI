@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import apiClient from "../api/client";
+import apiClient, { getAccessToken } from "../api/client";
 import { useNotifications } from "../context/NotificationContext";
 
 function buildCallWsUrl(consultationId, ticket) {
@@ -45,6 +45,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
   const pcRef = useRef(null);
   const wsRef = useRef(null);
   const sessionRef = useRef(null);
+  const offerRef = useRef(null);
   const pendingIceRef = useRef([]);
   const callStateRef = useRef("idle");
   const manualCloseRef = useRef(false);
@@ -60,6 +61,19 @@ export function useWebRTCCall(consultationId, currentUserId) {
     setCallState(nextState);
   }, []);
 
+  const generation = useRef(0);
+  const endSession = useCallback((sid) => apiClient.post(
+    `/consultations/${consultationId}/call/${sid}/transition/`,
+    { action: "end" }, { timeout: 10000 }
+  ), [consultationId]);
+
+  const showExisting = useCallback(session => {
+    sessionRef.current = session;
+    setActiveSession(session);
+    updateCallState(session.status === "RINGING" && session.initiated_by_id !== currentUserId
+      ? "ringing_incoming" : "existing");
+  }, [currentUserId, updateCallState]);
+
   const clearWsTimers = useCallback(() => {
     if (wsHeartbeatRef.current) {
       clearInterval(wsHeartbeatRef.current);
@@ -72,6 +86,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
   }, []);
 
   const closeSignalingSocketOnly = useCallback(() => {
+    offerRef.current = null;
     clearWsTimers();
     if (wsRef.current) {
       wsRef.current.onclose = null;
@@ -83,6 +98,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
   }, [clearWsTimers]);
 
   const cleanupMediaAndPeer = useCallback(() => {
+    generation.current++;
     manualCloseRef.current = true;
     wsReconnectAttemptsRef.current = 0;
     closeSignalingSocketOnly();
@@ -133,7 +149,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
   // Recover a missed signal during a disconnect. Stop checking as soon as ringing ends.
   useEffect(() => {
     const sid = activeSession?.id;
-    if (!sid || !["ringing_outgoing", "ringing_incoming"].includes(callState)) return;
+    if (!sid || !["ringing_outgoing", "ringing_incoming", "existing", "connecting"].includes(callState)) return;
     const controller = new AbortController();
     let timer;
     async function checkSession() {
@@ -143,6 +159,11 @@ export function useWebRTCCall(consultationId, currentUserId) {
         });
         if (controller.signal.aborted || sessionRef.current?.id !== sid || callStateRef.current !== callState) return;
         const session = data.find(item => item.id === sid);
+        // A fast answer may arrive before the caller joins the signaling room.
+        if (callState === "ringing_outgoing" && session?.status === "CONNECTED" && offerRef.current) {
+          await offerRef.current();
+          return;
+        }
         if (callState === "ringing_outgoing" && session?.status === "ENDED" && session.end_reason === "rejected") {
           finishDeclined(sid);
           return;
@@ -173,16 +194,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
         const res = await apiClient.get(`/consultations/${consultationId}/call/config/`);
         if (!active) return;
         setConfig(res.data);
-        if (res.data.active_session) {
-          setActiveSession(res.data.active_session);
-          sessionRef.current = res.data.active_session;
-          if (
-            res.data.active_session.status === "RINGING" &&
-            res.data.active_session.initiated_by_id !== currentUserId
-          ) {
-            updateCallState("ringing_incoming");
-          }
-        }
+        if (res.data.active_session) showExisting(res.data.active_session);
       } catch (err) {
         if (active) {
           setError(err.response?.data?.detail || "You cannot access this consultation call.");
@@ -192,11 +204,29 @@ export function useWebRTCCall(consultationId, currentUserId) {
       }
     })();
 
+    function leavePage() {
+      const sid = sessionRef.current?.id;
+      if (!sid || !pcRef.current) return;
+      // The browser may tear down the socket before Django receives a final frame.
+      fetch(`${apiClient.defaults.baseURL}/consultations/${consultationId}/call/${sid}/transition/`, {
+        method: "POST", keepalive: true, credentials: "include",
+        headers: { Authorization: `Bearer ${getAccessToken()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "end" }),
+      }).catch(() => {});
+      cleanupMediaAndPeer();
+      showExisting(sessionRef.current);
+    }
+    window.addEventListener("pagehide", leavePage);
     return () => {
       active = false;
+      window.removeEventListener("pagehide", leavePage);
+      if (pcRef.current && sessionRef.current) endSession(sessionRef.current.id).catch(() => {});
+      sessionRef.current = null;
+      setActiveSession(null);
+      updateCallState("idle");
       cleanupMediaAndPeer();
     };
-  }, [consultationId, currentUserId, cleanupMediaAndPeer, updateCallState]);
+  }, [consultationId, cleanupMediaAndPeer, updateCallState, showExisting, endSession]);
 
   // Sync real-time incoming call notification if callee is already on the call page
   useEffect(() => {
@@ -234,11 +264,16 @@ export function useWebRTCCall(consultationId, currentUserId) {
       devLog("media error", msg);
       throw new Error(msg);
     }
+    const version = generation.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: !onlyAudio,
       });
+      if (version !== generation.current) {
+        stream.getTracks().forEach(track => track.stop());
+        throw new Error("Call closed");
+      }
       localStreamRef.current = stream;
       setLocalStream(stream);
       setIsMuted(false);
@@ -256,7 +291,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
       if (pcRef.current) {
         pcRef.current.close();
       }
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 1 });
       pcRef.current = pc;
 
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
@@ -333,11 +368,11 @@ export function useWebRTCCall(consultationId, currentUserId) {
   );
 
   const attachSignalingSocket = useCallback(
-    async (sessionId, isInitiator, pc, isReconnect = false) => {
+    async (sessionId, isInitiator, pc, isReconnect = false, ticket = null) => {
       closeSignalingSocketOnly();
       manualCloseRef.current = false;
 
-      const ticketRes = await apiClient.post("/notifications/ws-ticket/");
+      const ticketRes = ticket || await apiClient.post("/notifications/ws-ticket/");
       if (pcRef.current !== pc || manualCloseRef.current) return;
       const ws = new WebSocket(buildCallWsUrl(consultationId, ticketRes.data.ticket));
       wsRef.current = ws;
@@ -360,6 +395,20 @@ export function useWebRTCCall(consultationId, currentUserId) {
       };
 
       ws.onopen = () => {
+        if (wsRef.current !== ws) return;
+        if (isInitiator) {
+          offerRef.current = async () => {
+            if (callStateRef.current !== "ringing_outgoing" || pcRef.current !== pc) return;
+            updateCallState("connecting");
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            sendSignal({
+              type: "OFFER",
+              session_id: sessionId,
+              sdp: { type: offer.type, sdp: offer.sdp },
+            });
+          };
+        }
         wsReconnectAttemptsRef.current = 0;
         devLog("ws open", { isReconnect });
         wsHeartbeatRef.current = setInterval(() => {
@@ -393,14 +442,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
               updateCallState("ringing_incoming");
             }
           } else if (msg.type === "CALL_ACCEPT" && isInitiator) {
-            updateCallState("connecting");
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            sendSignal({
-              type: "OFFER",
-              session_id: sessionId,
-              sdp: { type: offer.type, sdp: offer.sdp },
-            });
+            await offerRef.current?.();
           } else if (msg.type === "OFFER") {
             updateCallState("connecting");
             await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
@@ -430,6 +472,8 @@ export function useWebRTCCall(consultationId, currentUserId) {
           } else if (msg.type === "CALL_REJECT") {
             finishDeclined(sessionId);
           } else if (msg.type === "CALL_END") {
+            sessionRef.current = null;
+            setActiveSession(null);
             updateCallState("ended");
             cleanupMediaAndPeer();
           }
@@ -447,6 +491,7 @@ export function useWebRTCCall(consultationId, currentUserId) {
         clearWsTimers();
         if (wsRef.current === ws) {
           wsRef.current = null;
+          offerRef.current = null;
         }
         devLog("ws close", { code: event.code, reason: event.reason });
         if (manualCloseRef.current) return;
@@ -486,47 +531,58 @@ export function useWebRTCCall(consultationId, currentUserId) {
   );
 
   const openSignalingSocket = useCallback(
-    async (sessionId, isInitiator, iceServers, stream) => {
+    async (sessionId, isInitiator, iceServers, stream, ticket) => {
       const noopSend = () => {};
       const pc = createPeerConnection(iceServers, stream, noopSend, sessionId);
-      await attachSignalingSocket(sessionId, isInitiator, pc, false);
+      await attachSignalingSocket(sessionId, isInitiator, pc, false, ticket);
     },
     [createPeerConnection, attachSignalingSocket]
   );
 
   const startCall = useCallback(async () => {
-    if (!config) return;
+    if (!config || !["idle", "ended", "failed", "declined"].includes(callStateRef.current)) return;
+    const version = generation.current;
+    updateCallState("starting");
     setError("");
-    let startedId;
     try {
       const stream = await acquireLocalMedia(audioOnly);
-      const res = await apiClient.post(`/consultations/${consultationId}/call/start/`);
-      const session = res.data;
-      startedId = session.id;
+      if (version !== generation.current) return;
+      // Fetch the single-use ticket while the server creates the session.
+      const ticket = apiClient.post("/notifications/ws-ticket/").catch(() => null);
+      const { data: session } = await apiClient.post(`/consultations/${consultationId}/call/start/`);
+      if (version !== generation.current) {
+        await endSession(session.id);
+        return;
+      }
       setActiveSession(session);
       sessionRef.current = session;
       updateCallState("ringing_outgoing");
-      await openSignalingSocket(session.id, true, config.ice_servers, stream);
+      const ready = await ticket;
+      if (version === generation.current) await openSignalingSocket(session.id, true, config.ice_servers, stream, ready);
     } catch (err) {
-      if (startedId && sessionRef.current?.id !== startedId) return;
+      if (version !== generation.current) return;
       cleanupMediaAndPeer();
+      const existing = err.response?.data?.active_session || sessionRef.current;
+      if (existing) return showExisting(existing);
       setError(err.response?.data?.detail || err.message || "Could not start call.");
       updateCallState("idle");
     }
-  }, [config, audioOnly, consultationId, acquireLocalMedia, openSignalingSocket, cleanupMediaAndPeer, updateCallState]);
+  }, [config, audioOnly, consultationId, acquireLocalMedia, openSignalingSocket, cleanupMediaAndPeer, updateCallState, showExisting, endSession]);
 
   const acceptCall = useCallback(async () => {
-    if (!config || !sessionRef.current) return;
+    if (!config || !sessionRef.current || callStateRef.current !== "ringing_incoming") return;
+    const version = generation.current;
     setError("");
     const sid = sessionRef.current.id;
     updateCallState("connecting");
     try {
       const stream = await acquireLocalMedia(audioOnly);
-      await openSignalingSocket(sid, false, config.ice_servers, stream);
+      if (version === generation.current) await openSignalingSocket(sid, false, config.ice_servers, stream);
     } catch (err) {
+      if (version !== generation.current) return;
       cleanupMediaAndPeer();
       setError(err.response?.data?.detail || err.message || "Could not join call.");
-      updateCallState("failed");
+      updateCallState("ringing_incoming");
     }
   }, [config, audioOnly, acquireLocalMedia, openSignalingSocket, cleanupMediaAndPeer, updateCallState]);
 
@@ -544,21 +600,28 @@ export function useWebRTCCall(consultationId, currentUserId) {
 
   const endCall = useCallback(async () => {
     const sid = sessionRef.current?.id;
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && sid) {
-      wsRef.current.send(JSON.stringify({ type: "CALL_END", session_id: sid }));
-    } else if (sid) {
-      try {
-        await apiClient.post(
-          `/consultations/${consultationId}/call/${sid}/transition/`,
-          { action: "end" }
-        );
-      } catch {
-        // Ignore if already ended
-      }
-    }
+    if (!sid || callStateRef.current === "ending") return;
     cleanupMediaAndPeer();
-    updateCallState("ended");
-  }, [consultationId, cleanupMediaAndPeer, updateCallState]);
+    updateCallState("ending");
+    setError("");
+    try {
+      await endSession(sid);
+      if (sessionRef.current?.id !== sid) return;
+      sessionRef.current = null;
+      setActiveSession(null);
+      updateCallState("ended");
+    } catch (err) {
+      if (sessionRef.current?.id !== sid) return;
+      setError(err.response?.data?.detail || "Could not close the call. Please retry.");
+      updateCallState("existing");
+    }
+  }, [endSession, cleanupMediaAndPeer, updateCallState]);
+
+  useEffect(() => {
+    if (!["connecting", "reconnecting", "failed"].includes(callState) || !activeSession) return;
+    const timer = setTimeout(endCall, callState === "failed" ? 0 : 30000);
+    return () => clearTimeout(timer);
+  }, [callState, activeSession, endCall]);
 
   const toggleMute = useCallback(() => {
     if (!localStreamRef.current) return;

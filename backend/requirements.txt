@@ -12,5 +12,5 @@ numpy>=2.0,<2.5
 pandas>=2.2,<2.4
 scikit-learn==1.9.1
 pypdfium2>=5.15,<6
-Pillow>=12.3,<13
+Pillow>=11,<12
 rapidocr_onnxruntime==1.4.4

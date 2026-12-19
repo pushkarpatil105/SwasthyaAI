@@ -68,7 +68,8 @@ copy frontend\.env.example frontend\.env
 
 ```powershell
 py -3.12 -m venv backend\.venv
-backend\.venv\Scripts\pip.exe install -r backend\requirements.txt
+# Installs the Django backend, test tools, and standalone dengue-ML dependencies.
+backend\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
 backend\.venv\Scripts\python.exe backend\manage.py check
 backend\.venv\Scripts\python.exe backend\manage.py migrate

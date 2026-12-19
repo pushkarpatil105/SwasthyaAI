@@ -12,6 +12,7 @@ class Notification(models.Model):
     """Persisted user notification (contains minimal non-sensitive text)."""
 
     class NotificationType(models.TextChoices):
+        DOCTOR_REVIEW_REQUESTED = "DOCTOR_REVIEW_REQUESTED", "Doctor Review Requested"
         CONSULTATION_REQUESTED = "CONSULTATION_REQUESTED", "Consultation Requested"
         CONSULTATION_ACCEPTED = "CONSULTATION_ACCEPTED", "Consultation Accepted"
         CONSULTATION_DECLINED = "CONSULTATION_DECLINED", "Consultation Declined"

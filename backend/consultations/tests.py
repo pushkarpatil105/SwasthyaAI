@@ -347,6 +347,32 @@ class ConsultationWorkflowTests(APITestCase):
             ).exists()
         )
 
+    def test_discovery_counts_distinct_completed_patients_per_doctor(self):
+        self.client.force_authenticate(self.patient1)
+        self.assertTrue(all(row["patients_seen"] == 0 for row in self.client.get(self.doctors_url).data))
+        for i, (doctor, patient, state) in enumerate([
+            (self.approved_doc, self.patient1, "COMPLETED"),
+            (self.approved_doc, self.patient1, "COMPLETED"),
+            (self.approved_doc, self.patient2, "COMPLETED"),
+            (self.other_doc, self.patient2, "COMPLETED"),
+            (self.other_doc, self.patient1, "ACCEPTED"),
+            (self.other_doc, self.patient1, "PENDING"),
+            (self.other_doc, self.patient1, "DECLINED"),
+            (self.other_doc, self.patient1, "CANCELLED"),
+        ]):
+            start = timezone.now() - timedelta(days=i + 1)
+            slot = DoctorAvailabilitySlot.objects.create(
+                doctor=doctor, start_time=start, end_time=start + timedelta(minutes=30),
+            )
+            Consultation.objects.create(doctor=doctor, patient=patient, slot=slot, status=state)
+        counts = {row["id"]: row["patients_seen"] for row in self.client.get(self.doctors_url).data}
+        self.assertEqual(counts[self.approved_doc.id], 2)
+        self.assertEqual(counts[self.other_doc.id], 1)
+        url = reverse("doctor-discovery-detail", args=[self.approved_doc.id])
+        detail = self.client.get(url).data
+        self.assertEqual(detail["patients_seen"], 2)
+        self.assertEqual(detail["completed_visits"], 3)
+
     def test_doctor_discovery_shows_only_approved_doctors(self):
         # Doctor cannot use patient discovery
         self.client.force_authenticate(user=self.approved_doc_user)

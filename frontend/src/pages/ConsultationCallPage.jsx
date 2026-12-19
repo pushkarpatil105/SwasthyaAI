@@ -20,6 +20,21 @@ function formatDuration(totalSeconds) {
 }
 
 const CALL_STATE_META = {
+  starting: {
+    label: "Starting call…",
+    badge: "border-blue-200 bg-blue-50 text-blue-800",
+    remotePlaceholder: "Preparing camera and microphone…",
+  },
+  ending: {
+    label: "Ending call…",
+    badge: "border-slate-200 bg-slate-50 text-slate-800",
+    remotePlaceholder: "Closing the call…",
+  },
+  existing: {
+    label: "Active call",
+    badge: "border-amber-200 bg-amber-50 text-amber-800",
+    remotePlaceholder: "An earlier call is still open.",
+  },
   idle: {
     label: "Ready to Call",
     badge: "border-slate-200 bg-slate-100 text-slate-700",
@@ -163,6 +178,14 @@ export default function ConsultationCallPage() {
         </div>
       </div>
 
+      {callState === "existing" && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <p>A call is already open. Ending it disconnects both sides and lets you call again. Your booking stays accepted.</p>
+          <button type="button" onClick={endCall} className="rounded-lg bg-red-600 px-4 py-2 font-semibold text-white">
+            End active call
+          </button>
+        </div>
+      )}
       {callState === "declined" && (
         <div role="status" className="mb-5 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
           <PhoneOff size={20} />
@@ -311,14 +334,14 @@ export default function ConsultationCallPage() {
                 </button>
               )}
 
-              <button
+              {callState !== "starting" && <button
                 type="button"
                 onClick={endCall}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
               >
                 <PhoneOff className="h-4 w-4" />
                 End Call
-              </button>
+              </button>}
             </>
           )}
         </div>

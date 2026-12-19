@@ -14,6 +14,8 @@ from accounts.models import User
 from accounts.permissions import IsAdminRole, IsDoctor, IsPatient
 from accounts.serializers import UserSerializer
 from consultations.models import Consultation
+from notifications.models import Notification
+from notifications.services import notify_user
 
 from .models import (
     DoctorProfile,
@@ -92,6 +94,15 @@ class PatientProfileView(APIView):
         )
 
 
+def notify_reviewers(profile):
+    for admin in User.objects.filter(role=User.Role.ADMIN, is_active=True):
+        notify_user(
+            admin, Notification.NotificationType.DOCTOR_REVIEW_REQUESTED,
+            "Doctor verification requested",
+            f"{profile.full_name} is awaiting review in Doctor Verification.",
+        )
+
+
 class DoctorProfileView(APIView):
     """GET / PATCH /api/profiles/doctor/ — Doctor's own profile and verification status."""
 
@@ -122,6 +133,7 @@ class DoctorProfileView(APIView):
                 user=request.user,
                 verification_status=DoctorProfile.VerificationStatus.PENDING,
             )
+            notify_reviewers(profile)
             return Response(
                 {
                     "account": UserSerializer(request.user).data,
@@ -133,7 +145,10 @@ class DoctorProfileView(APIView):
 
         serializer = DoctorProfileSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        previous_status = profile.verification_status
         profile = serializer.save()
+        if previous_status != profile.verification_status and profile.verification_status == DoctorProfile.VerificationStatus.PENDING:
+            notify_reviewers(profile)
         audits = DoctorVerificationAuditSerializer(profile.verification_audits.all(), many=True).data
         return Response(
             {

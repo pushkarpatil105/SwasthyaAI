@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowRight, BadgeCheck, CalendarDays, RefreshCw, Search } from "lucide-react";
 import apiClient from "../api/client";
+import PatientsSeen from "../components/PatientsSeen";
 
 function nextTime(doc) {
   return Date.parse(doc.upcoming_slots[0]?.start_time) || Infinity;
@@ -70,6 +71,7 @@ export default function DoctorDiscoveryPage() {
               <h2>{doc.full_name} <BadgeCheck className="inline text-teal-700" size={19} aria-label="Verified"/></h2>
               <p className="font-semibold text-teal-800">{doc.specialization}</p>
               <p className="text-sm text-slate-600">{doc.qualification} · {doc.years_of_experience} years of experience</p>
+              <div className="mt-1.5"><PatientsSeen count={doc.patients_seen} visits={doc.completed_visits} /></div>
               {doc.recently_online && <p className="mt-2 text-xs font-semibold text-emerald-700">● Recently online</p>}
             </div>
           </div>

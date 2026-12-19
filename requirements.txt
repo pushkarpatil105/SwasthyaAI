@@ -1,0 +1,8 @@
+# Main Django backend, API, WebSocket, OCR, and machine-learning dependencies.
+-r backend/requirements.txt
+
+# Backend test dependencies.
+-r backend/requirements-dev.txt
+
+# Optional standalone Streamlit/dengue-ML application dependencies.
+-r minor_ai_model/dengue-ml/requirements.txt

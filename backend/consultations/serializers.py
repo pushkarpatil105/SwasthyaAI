@@ -82,6 +82,8 @@ class DoctorDiscoverySerializer(serializers.ModelSerializer):
     """Publicly safe professional summary of an APPROVED doctor for patients."""
 
     upcoming_slots = serializers.SerializerMethodField()
+    patients_seen = serializers.IntegerField(read_only=True)
+    completed_visits = serializers.IntegerField(read_only=True)
     recently_online = serializers.SerializerMethodField()
 
     def get_recently_online(self, obj):
@@ -95,6 +97,8 @@ class DoctorDiscoverySerializer(serializers.ModelSerializer):
             "specialization",
             "qualification",
             "years_of_experience",
+            "patients_seen",
+            "completed_visits",
             "professional_bio",
             "verification_status",
             "upcoming_slots",
@@ -140,6 +144,7 @@ class ConsultationSerializer(serializers.ModelSerializer):
     """Read-only representation of a consultation for the patient or assigned doctor."""
 
     patient_name = serializers.SerializerMethodField()
+    active_call_id = serializers.UUIDField(read_only=True)
     doctor_name = serializers.CharField(source="doctor.full_name", read_only=True)
     doctor_specialization = serializers.CharField(source="doctor.specialization", read_only=True)
     slot_start_time = serializers.DateTimeField(source="slot.start_time", read_only=True)
@@ -150,6 +155,7 @@ class ConsultationSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "patient_name",
+            "active_call_id",
             "doctor_id",
             "doctor_name",
             "doctor_specialization",

@@ -4,6 +4,10 @@ import json
 import logging
 import time
 import uuid
+from datetime import timedelta
+
+from django.conf import settings
+from django.utils import timezone
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
@@ -11,6 +15,7 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from .call_service import (
     CallAccessError,
     authorize_call_participant,
+    check_call_access,
     expire_stale_ringing_sessions,
     transition_call_session,
 )
@@ -44,20 +49,29 @@ def _authorize_ws_call(user, consultation_id: str):
 
 
 @database_sync_to_async
-def _validate_active_session(consultation_id: str, session_id: str):
+def _validate_active_session(user, consultation_id: str, session_id: str):
     try:
         sid = uuid.UUID(str(session_id))
     except (ValueError, TypeError):
         return None
-    session = CallSession.objects.select_related("consultation").filter(
+    # One read per signal, including fresh participant permissions. Avoid writes
+    # for every ICE candidate and opening two database connections per message.
+    session = CallSession.objects.select_related(
+        "consultation__patient", "consultation__doctor__user", "consultation__slot",
+    ).filter(
         id=sid,
         consultation_id=consultation_id,
     ).first()
     if session is None:
         return None
-    expire_stale_ringing_sessions(session.consultation)
-    session.refresh_from_db()
+    check_call_access(user, session.consultation)
     if session.status not in {CallSession.CallStatus.RINGING, CallSession.CallStatus.CONNECTED}:
+        return None
+    now = timezone.now()
+    if ((session.status == CallSession.CallStatus.RINGING and
+         session.started_at < now - timedelta(seconds=settings.CALL_RING_TIMEOUT_SECONDS)) or
+        (session.connected_at and session.connected_at < now - timedelta(minutes=settings.CALL_MAX_DURATION_MINUTES))):
+        expire_stale_ringing_sessions(session.consultation)
         return None
     return session
 
@@ -165,8 +179,9 @@ class CallSignalingConsumer(AsyncWebsocketConsumer):
             return
 
         # Re-check participant & doctor verification status on every signaling step
+        session_id = data.get("session_id")
         try:
-            await _authorize_ws_call(self.user, self.consultation_id)
+            session = await _validate_active_session(self.user, self.consultation_id, session_id)
         except CallAccessError as exc:
             logger.warning(
                 "Call WS authorization revoked mid-session user_id=%s consultation_id=%s: %s",
@@ -178,8 +193,6 @@ class CallSignalingConsumer(AsyncWebsocketConsumer):
             await self.close(code=4003)
             return
 
-        session_id = data.get("session_id")
-        session = await _validate_active_session(self.consultation_id, session_id)
         if session is None:
             logger.warning(
                 "Call WS session validation failed user_id=%s consultation_id=%s session_id=%s",

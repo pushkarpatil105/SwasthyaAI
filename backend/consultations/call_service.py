@@ -27,7 +27,7 @@ class CallAccessError(Exception):
         self.status_code = status_code
 
 
-def authorize_call_participant(user, consultation_id) -> Consultation:
+def authorize_call_participant(user, consultation_id, *, ending=False) -> Consultation:
     """
     Verify user is an active participant of an ACCEPTED consultation within
     the permitted call window.
@@ -40,14 +40,20 @@ def authorize_call_participant(user, consultation_id) -> Consultation:
         .filter(id=consultation_id)
         .first()
     )
+    return check_call_access(user, consultation, ending=ending)
+
+
+def check_call_access(user, consultation, *, ending=False):
     if consultation is None:
         raise CallAccessError("Consultation not found.", status_code=404)
 
-    is_patient = user.role == User.Role.PATIENT and consultation.patient_id == user.id
+    is_patient = user.role == User.Role.PATIENT and consultation.patient_id == user.id and consultation.patient.is_active
     is_assigned_approved_doctor = (
         user.role == User.Role.DOCTOR
         and user.is_verified
         and consultation.doctor.user_id == user.id
+        and consultation.doctor.user.is_active
+        and consultation.doctor.user.is_verified
         and consultation.doctor.verification_status == DoctorProfile.VerificationStatus.APPROVED
     )
     if not (is_patient or is_assigned_approved_doctor):
@@ -59,6 +65,9 @@ def authorize_call_participant(user, consultation_id) -> Consultation:
             status_code=400,
         )
 
+    # An authorized participant must still be able to hang up after the grace period.
+    if ending:
+        return consultation
     now = timezone.now()
     window_start = consultation.slot.start_time - timedelta(
         minutes=settings.CONSULTATION_CALL_EARLY_MINUTES
@@ -186,6 +195,8 @@ def transition_call_session(
         )
         if session is None:
             return None
+        if target_status == CallSession.CallStatus.ENDED and end_reason == "ended" and session.ended_at:
+            return session
         declined = target_status == CallSession.CallStatus.ENDED and end_reason == "rejected"
         if declined:
             if session.initiated_by_id == actor.id:
